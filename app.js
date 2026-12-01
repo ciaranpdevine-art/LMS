@@ -739,7 +739,7 @@ async function loadSeason(btn) {
   const m = $("#syncMsg");
   btn.disabled = true; m.className = "msg"; m.textContent = "Loading fixtures…";
   try {
-    const { FIXTURES, SEASON } = await import("./fixtures.js?v=8");
+    const { FIXTURES, SEASON } = await import("./fixtures.js?v=9");
     const byGw = new Map();
     for (const [gw, when, home, away] of FIXTURES) {
       if (!NAME2CODE[home] || !NAME2CODE[away]) throw oops(`Unknown team in the fixture list: ${!NAME2CODE[home] ? home : away}.`);
@@ -767,6 +767,40 @@ async function loadSeason(btn) {
   finally { btn.disabled = false; }
 }
 
+// Copy kick-off times from fixtures.js onto gameweeks already in the game. Only touches matches
+// with no result yet, and only moves the deadline of gameweeks whose picks haven't closed.
+async function updateTimes(btn) {
+  const m = $("#syncMsg");
+  btn.disabled = true; m.className = "msg"; m.textContent = "Checking kick-off times…";
+  try {
+    const { FIXTURES } = await import("./fixtures.js?v=9");
+    const when = new Map(FIXTURES.map(([gw, t, h, a]) => [`${gw}|${NAME2CODE[h]}|${NAME2CODE[a]}`, londonToIso(t)]));
+    const now = Date.now(), b = writeBatch(db), changed = [];
+    let moved = 0;
+    for (const r of rounds()) {
+      if (r.processed) continue;
+      const open = ms(r.deadline) > now;
+      let n = 0;
+      const fx = (r.fixtures || []).map((f) => {
+        const t = when.get(`${r.gw}|${f.home}|${f.away}`);
+        if (!t || f.result || f.status === "postponed" || ms(t) === ms(f.kickoff)) return f;
+        // Never move a match that has already kicked off, or move one into the past.
+        if (ms(f.kickoff) <= now || ms(t) <= now) return f;
+        n++; return { ...f, kickoff: t };
+      });
+      if (!n) continue;
+      const upd = { fixtures: fx };
+      if (open) upd.deadline = firstKick(fx);
+      b.update(doc(db, "rounds", String(r.gw)), upd);
+      changed.push(r.gw); moved += n;
+    }
+    if (!changed.length) { m.textContent = "All kick-off times are already up to date."; return; }
+    await b.commit();
+    m.textContent = `Updated ${moved} kick-off time${moved === 1 ? "" : "s"} in Gameweek${changed.length === 1 ? "" : "s"} ${changed.join(", ")}. Deadlines follow the first kick-off.`;
+  } catch (e) { m.className = "msg err"; m.textContent = errText(e, "Couldn't update the times. Check you're signed in as organiser and try again."); }
+  finally { btn.disabled = false; }
+}
+
 function renderRoundAdmin() {
   const el = $("#roundAdmin"), now = Date.now();
   if (!S.rounds.length) {
@@ -790,7 +824,9 @@ function renderRoundAdmin() {
   el.innerHTML = (todo.length ? `<h3>Waiting for results</h3><div class="list">${todo.map(row).join("")}</div>` : "")
     + `<h3>Coming up</h3><div class="list">${(showAll ? upcoming : upcoming.slice(0, 3)).map(row).join("") || `<div class="empty">No more gameweeks.</div>`}</div>`
     + (upcoming.length > 3 ? `<div class="row"><button class="btn small ghost" id="toggleRounds" type="button">${showAll ? "Show fewer" : `Show all ${upcoming.length} gameweeks`}</button></div>` : "")
-    + (settled.length ? `<h3>Settled</h3><div class="list">${settled.map(row).join("")}</div>` : "");
+    + (settled.length ? `<h3>Settled</h3><div class="list">${settled.map(row).join("")}</div>` : "")
+    + `<div class="row" style="margin-top:14px"><button class="btn small ghost" id="updateTimes" type="button">Update kick-off times</button></div><p class="note">Brings in TV kick-off times from the latest fixture list. Results and closed deadlines aren't changed.</p>`;
+  $("#updateTimes").onclick = (e) => updateTimes(e.currentTarget);
   el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => editRound(Number(b.dataset.edit))));
   const tg = $("#toggleRounds"); if (tg) tg.onclick = () => { S.showAllRounds = !showAll; renderRoundAdmin(); };
 }
