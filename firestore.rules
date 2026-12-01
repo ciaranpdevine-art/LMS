@@ -67,12 +67,12 @@ service cloud.firestore {
         && request.resource.data.pass == passcode();
     }
 
-    // Finished games, for the past winners list.
     // Who has paid and how: only the organiser can see or change this.
     match /payments/{payId} {
       allow read, write: if isAdmin();
     }
 
+    // Finished games, for the past winners list.
     match /games/{gameId} {
       allow read: if true;
       allow write: if isAdmin();
