@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:ital,wdth,wght@0,50..150,400..900;1,50..150,700..900&family=Gochi+Hand&display=swap">
-<link rel="stylesheet" href="styles.css?v=26">
+<link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 
@@ -152,6 +152,7 @@
       </section>
 
       <section data-orgpane="players" hidden>
+        <div class="sheet" id="pickStatus"></div>
         <div class="sheet"><h2>Players</h2><p class="note" id="remindCount"></p><div id="playerList"></div><div id="overrideBox"></div></div>
       </section>
 
@@ -195,7 +196,7 @@
   </footer>
 </main>
 
-<script type="module" src="app.js?v=26"></script>
+<script type="module" src="app.js?v=27"></script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});}</script>
 </body>
 </html>

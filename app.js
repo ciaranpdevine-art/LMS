@@ -231,6 +231,35 @@ function syncPickSubs() {
     }
   }
 }
+// Organiser only: who has picked in the open gameweek. Only the player ids are kept, never the teams.
+function watchOpenPicks() {
+  if (!amAdmin()) return;
+  const o = openRound(), gw = o ? o.gw : null;
+  if (subs.openPicksGw === gw) return;
+  if (subs.openPicks) subs.openPicks();
+  subs.openPicks = null; subs.openPicksGw = gw; S.openPicked = null;
+  if (gw == null) return;
+  subs.openPicks = onSnapshot(collection(db, "rounds", String(gw), "picks"), (c) => {
+    const ids = new Set(); c.forEach((d) => ids.add(d.id)); S.openPicked = { gw, ids }; renderOrg();
+  }, () => { subs.openPicks = null; subs.openPicksGw = undefined; });
+}
+function renderPickStatus() {
+  const el = $("#pickStatus"); if (!el) return;
+  const o = openRound();
+  if (!o) { el.innerHTML = `<h2>Who's picked</h2><p class="note">No gameweek is open for picks right now.</p>`; return; }
+  const alive = countedPlayers().filter(([, p]) => p.status === "alive").sort((a, b) => a[1].nickname.localeCompare(b[1].nickname));
+  const w = fmtWhen(o.deadline);
+  if (!S.openPicked || S.openPicked.gw !== o.gw) { el.innerHTML = `<h2>Who's picked</h2><p class="note">Loading Gameweek ${o.gw}…</p>`; return; }
+  const ids = S.openPicked.ids;
+  const notifOn = new Set(Object.values(S.tokens || {}).map((t) => t.playerId));
+  const todo = alive.filter(([id]) => !ids.has(id)), done = alive.filter(([id]) => ids.has(id));
+  const name = ([id, p], cls) => `<span class="ps-name ${cls}">${esc(p.nickname)}${cls === "todo" && !PREVIEW && CFG.vapidKey && !notifOn.has(id) ? `<small>no reminders</small>` : ""}</span>`;
+  el.innerHTML = `<h2>Who's picked</h2>
+    <p class="note">Gameweek ${o.gw} · picks close ${esc(w.day)} ${esc(w.time)}. Teams stay hidden until then.</p>
+    <div class="ps-count"><b>${done.length}</b> of ${alive.length} picked</div>
+    ${todo.length ? `<h4 class="ps-h">Still to pick (${todo.length})</h4><div class="ps-list">${todo.map((x) => name(x, "todo")).join("")}</div>` : `<p class="ps-all">Everyone still in has picked.</p>`}
+    ${done.length ? `<h4 class="ps-h">Picked (${done.length})</h4><div class="ps-list">${done.map((x) => name(x, "done")).join("")}</div>` : ""}`;
+}
 function watchTokens() {
   if (PREVIEW || !amAdmin() || subs.tokens) return;
   subs.tokens = onSnapshot(collection(db, "pushTokens"), (c) => { const o = {}; c.forEach((d) => (o[d.id] = d.data())); S.tokens = o; renderOrg(); }, () => { subs.tokens = null; });
@@ -630,6 +659,8 @@ function renderOrg() {
   renderNewGame();
   renderOrgBadges();
   watchTokens();
+  watchOpenPicks();
+  renderPickStatus();
   const rc = $("#remindCount");
   if (rc) {
     const on = new Set(Object.values(S.tokens || {}).map((t) => t.playerId).filter((id) => inGame(S.players[id])));
