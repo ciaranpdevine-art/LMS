@@ -68,6 +68,11 @@ service cloud.firestore {
     }
 
     // Finished games, for the past winners list.
+    // Who has paid and how: only the organiser can see or change this.
+    match /payments/{payId} {
+      allow read, write: if isAdmin();
+    }
+
     match /games/{gameId} {
       allow read: if true;
       allow write: if isAdmin();

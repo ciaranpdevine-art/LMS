@@ -264,6 +264,42 @@ function watchTokens() {
   if (PREVIEW || !amAdmin() || subs.tokens) return;
   subs.tokens = onSnapshot(collection(db, "pushTokens"), (c) => { const o = {}; c.forEach((d) => (o[d.id] = d.data())); S.tokens = o; renderOrg(); }, () => { subs.tokens = null; });
 }
+// Organiser only: who has paid this game and how. Stored in payments/g{game}_{playerId}.
+function watchPayments() {
+  if (PREVIEW && !S.payments) S.payments = {};
+  if (PREVIEW || !amAdmin() || subs.payments) return;
+  subs.payments = onSnapshot(collection(db, "payments"), (c) => { const o = {}; c.forEach((d) => (o[d.id] = d.data())); S.payments = o; renderOrg(); }, () => { subs.payments = null; });
+}
+const payKey = (pid) => `g${Number(cfg().game) || 1}_${pid}`;
+const PAY_METHODS = [["paypal", "PayPal"], ["monzo", "Monzo"], ["cash", "Cash"]];
+async function savePayment(pid, data) {
+  const key = payKey(pid), next = { ...(S.payments?.[key] || {}), ...data, playerId: pid, game: Number(cfg().game) || 1, at: serverTimestamp() };
+  if (PREVIEW) { S.payments[key] = next; renderMoney(); return; }
+  try { await setDoc(doc(db, "payments", key), next); }
+  catch { const m = $("#moneyMsg"); if (m) { m.className = "msg err"; m.textContent = "That didn't save. If this keeps happening, the Firebase rules need updating."; } }
+}
+function renderMoney() {
+  const el = $("#moneyBox"); if (!el) return;
+  watchPayments();
+  if (!S.payments) { el.innerHTML = `<p class="note">Loading…</p>`; return; }
+  const fee = Number(cfg().entryFee) || 0, money = (n) => `£${n.toLocaleString("en-GB", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  const list = countedPlayers().sort((a, b) => a[1].nickname.localeCompare(b[1].nickname));
+  const pots = Object.fromEntries(PAY_METHODS.map(([k]) => [k, 0]));
+  let paid = 0, noMethod = 0;
+  list.forEach(([id]) => { const r = S.payments[payKey(id)]; if (r?.paid) { paid++; if (pots[r.method] != null) pots[r.method]++; else noMethod++; } });
+  const owed = list.length - paid;
+  const pot = (label, n, cls = "") => `<div class="pot ${cls}"><span>${label}</span><b>${money(n * fee)}</b><small>${n} player${n === 1 ? "" : "s"}</small></div>`;
+  el.innerHTML = `
+    <div class="pots">${PAY_METHODS.map(([k, l]) => pot(l, pots[k])).join("")}${noMethod ? pot("Method not set", noMethod) : ""}${pot("Total in", paid, "total")}${pot("Still owed", owed, owed ? "owed" : "")}</div>
+    ${fee ? "" : `<p class="note">Set the entry fee on the Game tab to see amounts.</p>`}
+    <div class="list paylist">${list.map(([id, p]) => {
+      const r = S.payments[payKey(id)] || {};
+      return `<div class="item payrow${r.paid ? " is-paid" : ""}"><label class="paytick"><input type="checkbox" data-paid-for="${esc(id)}"${r.paid ? " checked" : ""}><span class="nm">${esc(p.nickname)}</span></label>
+        <select data-method-for="${esc(id)}" aria-label="How ${esc(p.nickname)} paid"><option value="">Method…</option>${PAY_METHODS.map(([k, l]) => `<option value="${k}"${r.method === k ? " selected" : ""}>${l}</option>`).join("")}</select></div>`;
+    }).join("") || `<div class="empty">No players in this game yet.</div>`}</div>`;
+  el.querySelectorAll("[data-paid-for]").forEach((c) => (c.onchange = () => savePayment(c.dataset.paidFor, { paid: c.checked })));
+  el.querySelectorAll("[data-method-for]").forEach((sel) => (sel.onchange = () => savePayment(sel.dataset.methodFor, sel.value ? { method: sel.value, paid: true } : { method: "" })));
+}
 function watchCodes() {
   if (!amAdmin() || subs.codes) return;
   subs.codes = onSnapshot(collection(db, "codes"), (c) => { const o = {}; c.forEach((d) => (o[d.id] = d.data())); S.codes = o; renderOrg(); }, () => { subs.codes = null; });
@@ -661,6 +697,7 @@ function renderOrg() {
   watchTokens();
   watchOpenPicks();
   renderPickStatus();
+  renderMoney();
   const rc = $("#remindCount");
   if (rc) {
     const on = new Set(Object.values(S.tokens || {}).map((t) => t.playerId).filter((id) => inGame(S.players[id])));
