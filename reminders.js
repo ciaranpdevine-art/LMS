@@ -167,6 +167,13 @@ async function announceNewGame(db, tokens, cfg) {
   console.log(`New game ${n} announced to ${r.sent} phone(s), ${r.failed} failed.`);
 }
 
+// Publish firestore.rules from the repo to Firebase (same as pasting it into the console).
+async function publishRules() {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "firestore.rules"), "utf8");
+  const rs = await admin.securityRules().releaseFirestoreRulesetFromSource(src);
+  console.log(`RULES published: ${rs.name}, ${src.length} chars.`);
+}
+
 // Health check (no messages sent, no nicknames printed): the game settings and the latest gameweeks.
 async function diagnose(db) {
   const show = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : JSON.stringify(v));
@@ -181,6 +188,10 @@ async function diagnose(db) {
     const fxTeams = new Set((r.fixtures || []).flatMap((f) => [f.home, f.away]));
     const missing = [...fxTeams].filter((t) => !(r.teams || []).includes(t));
     if (missing.length) console.log("   TEAMS MISSING FROM teams LIST:", missing.join(", "));
+  }
+  for (const r of rs.filter((x) => x.processed).slice(-1)) {
+    const t = {}; (await db.collection(`rounds/${r.id}/picks`).get()).forEach((d) => (t[d.data().team] = (t[d.data().team] || 0) + 1));
+    console.log(`latest settled GW${r.gw} picks by team:`, JSON.stringify(t), "settled at", show(r.processedAt));
   }
   const ps = (await db.collection("players").get()).docs.map((d) => d.data());
   const by = {}; ps.forEach((p) => (by[p.status] = (by[p.status] || 0) + 1));
@@ -212,6 +223,7 @@ async function main() {
     console.log("Reminders aren't set up yet: add the FIREBASE_SERVICE_ACCOUNT secret to start sending them.");
     return;
   }
+  if (process.env.PUBLISH_RULES === "true") return publishRules();
   if (process.env.DIAG === "true") return diagnose(db);
   const tokens = (await db.collection("pushTokens").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
   console.log(`${tokens.length} phone(s) have reminders on.`);

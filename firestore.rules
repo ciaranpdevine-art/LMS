@@ -28,12 +28,13 @@ service cloud.firestore {
       return !exists(roundBefore(gw, 1)) || get(roundBefore(gw, 1)).data.deadline <= request.time;
     }
     // Teams are added to a player's used list when the organiser settles a gameweek.
-    // Until then, also check the last two picks directly.
-    // Picks from before this game's first gameweek (an earlier game) don't count.
+    // Until the previous gameweek is settled, also check last week's pick directly.
+    // (Kept to as few document reads as possible: Firestore allows only 10 per check.)
     function notPickedRecently(gw, pid, team) {
-      let start = get(/databases/$(database)/documents/config/game).data.startGw;
-      return (int(gw) - 1 < start || !exists(pickBefore(gw, 1, pid)) || get(pickBefore(gw, 1, pid)).data.team != team)
-        && (int(gw) - 2 < start || !exists(pickBefore(gw, 2, pid)) || get(pickBefore(gw, 2, pid)).data.team != team);
+      return !exists(roundBefore(gw, 1))
+        || get(roundBefore(gw, 1)).data.get('processed', false) == true
+        || !exists(pickBefore(gw, 1, pid))
+        || get(pickBefore(gw, 1, pid)).data.team != team;
     }
 
     // The organiser passcode, typed into the Firebase console as private/admin, field "pass".
@@ -161,7 +162,7 @@ service cloud.firestore {
         allow read: if isAdmin()
           || request.time > round(gw).deadline
           || (hasSession() && session().playerId == pid);
-        allow create, update: if hasSession()
+        allow create, update: if signedIn()
           && session().playerId == pid
           && request.time < round(gw).deadline
           && isNextRound(gw)
