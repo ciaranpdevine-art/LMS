@@ -1,8 +1,7 @@
 name: Pick reminders
 
+# Started every hour by cron-job.org (GitHub's own schedule was too unreliable).
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       test:
