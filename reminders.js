@@ -167,6 +167,29 @@ async function announceNewGame(db, tokens, cfg) {
   console.log(`New game ${n} announced to ${r.sent} phone(s), ${r.failed} failed.`);
 }
 
+// Health check (no messages sent, no nicknames printed): the game settings and the latest gameweeks.
+async function diagnose(db) {
+  const show = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : JSON.stringify(v));
+  const cfg = (await db.doc("config/game").get()).data() || {};
+  console.log("config/game:", Object.entries(cfg).map(([k, v]) => `${k}=${show(v)} (${v === null ? "null" : typeof v === "object" && v.toDate ? "timestamp" : typeof v})`).join(", "));
+  const rs = (await db.collection("rounds").get()).docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.gw - b.gw);
+  const now = Date.now();
+  for (const r of rs.filter((x) => x.gw >= (Number(cfg.startGw) || 1) - 1 && x.gw <= (Number(cfg.startGw) || 1) + 4 || Math.abs(ms(x.deadline) - now) < 9 * 864e5)) {
+    const picks = (await db.collection(`rounds/${r.id}/picks`).get()).size;
+    console.log(`round doc "${r.id}": gw=${show(r.gw)} (${typeof r.gw}) deadline=${show(r.deadline)} (${r.deadline && r.deadline.toDate ? "timestamp" : typeof r.deadline}) processed=${show(r.processed)} teams=${(r.teams || []).length} fixtures=${(r.fixtures || []).length} picks=${picks}`);
+    console.log("   kickoffs:", (r.fixtures || []).map((f) => `${f.home}-${f.away} ${show(f.kickoff)} ${f.status || ""}${f.result ? " " + f.result : ""}`).join(" | "));
+    const fxTeams = new Set((r.fixtures || []).flatMap((f) => [f.home, f.away]));
+    const missing = [...fxTeams].filter((t) => !(r.teams || []).includes(t));
+    if (missing.length) console.log("   TEAMS MISSING FROM teams LIST:", missing.join(", "));
+  }
+  const ps = (await db.collection("players").get()).docs.map((d) => d.data());
+  const by = {}; ps.forEach((p) => (by[p.status] = (by[p.status] || 0) + 1));
+  console.log("players by status:", JSON.stringify(by));
+  console.log("used lists (alive players):", ps.filter((p) => p.status === "alive").map((p) => JSON.stringify(p.used || [])).join(" "));
+  const sess = (await db.collection("sessions").get()).size, adm = (await db.collection("admins").get()).size;
+  console.log(`sessions=${sess} admins=${adm}`);
+}
+
 async function main() {
   const db = connect();
   if (!db) {
@@ -174,6 +197,7 @@ async function main() {
     console.log("Reminders aren't set up yet: add the FIREBASE_SERVICE_ACCOUNT secret to start sending them.");
     return;
   }
+  if (process.env.DIAG === "true") return diagnose(db);
   const tokens = (await db.collection("pushTokens").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
   console.log(`${tokens.length} phone(s) have reminders on.`);
 

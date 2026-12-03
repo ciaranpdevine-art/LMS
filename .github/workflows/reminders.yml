@@ -9,6 +9,10 @@ on:
         description: "Send a test notification to everyone with reminders on"
         type: boolean
         default: true
+      diag:
+        description: "Health check only: print game settings, send nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,3 +33,4 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
+          DIAG: ${{ github.event_name == 'workflow_dispatch' && inputs.diag }}
