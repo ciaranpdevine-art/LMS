@@ -188,6 +188,21 @@ async function diagnose(db) {
   console.log("used lists (alive players):", ps.filter((p) => p.status === "alive").map((p) => JSON.stringify(p.used || [])).join(" "));
   const sess = (await db.collection("sessions").get()).size, adm = (await db.collection("admins").get()).size;
   console.log(`sessions=${sess} admins=${adm}`);
+  // Compare the published Firestore rules with firestore.rules in the repo.
+  try {
+    const live = (await admin.securityRules().getFirestoreRuleset()).source[0].content;
+    const repo = require("fs").readFileSync(require("path").join(__dirname, "firestore.rules"), "utf8");
+    const norm = (t) => t.replace(/\r/g, "").replace(/[ \t]+$/gm, "").trim();
+    console.log(`RULES: published ${live.length} chars, repo ${repo.length} chars, same=${norm(live) === norm(repo)}`);
+    if (norm(live) !== norm(repo)) {
+      const a = norm(live).split("\n"), b = norm(repo).split("\n");
+      let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      console.log(`RULES first difference at line ${i + 1}:`);
+      console.log("  published:", JSON.stringify(a.slice(i, i + 4)));
+      console.log("  repo     :", JSON.stringify(b.slice(i, i + 4)));
+      console.log(`  published has picks rule: ${/match \/picks\/\{pid\}/.test(live)}, payments rule: ${/payments/.test(live)}, lines ${a.length} vs ${b.length}`);
+    }
+  } catch (e) { console.log("RULES: couldn't read the published rules:", e.code || "", e.message); }
 }
 
 async function main() {
