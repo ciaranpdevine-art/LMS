@@ -1,9 +1,10 @@
-// Last Man Standing: notification sender, run by GitHub Actions every 15 minutes
+// Last Man Standing: notification sender, run by GitHub Actions every hour (started by cron-job.org)
 // (.github/workflows/reminders.yml).
 // 1. Results: when the organiser settles a gameweek, each player gets their own result plus
 //    how many were knocked out and how many are still standing. Sent once per gameweek.
 // 2. Reminders: when the next gameweek's picks close within 4 hours, players who are still in
-//    and haven't picked get a reminder. Sent once per gameweek.
+//    get a nudge to pick, or (if they've picked) a reminder of their team and that they can still change it.
+//    Sent once per gameweek.
 // 3. Picks closed: when a gameweek's deadline passes, each player still in is told which team
 //    they're on (or that they missed the deadline). Sent once per gameweek.
 // Run it by hand with "test" to send a test to everyone who has notifications turned on.
@@ -254,13 +255,21 @@ async function main() {
 
   const players = (await db.collection("players").get()).docs;
   const alive = new Set(players.filter((d) => d.data().status === "alive").map((d) => d.id));
-  const picked = new Set((await db.collection(`rounds/${next.gw}/picks`).get()).docs.map((d) => d.id));
-  const missing = new Set([...alive].filter((id) => !picked.has(id)));
-  const targets = tokens.filter((t) => missing.has(t.playerId));
-  const body = `Picks for Gameweek ${next.gw} close at ${ukTime(ms(next.deadline))} ${ukDay(ms(next.deadline))}. You haven't picked yet.`;
-  const r = await send(db, targets, "Last Man Standing: time to pick", body, "lms-reminder");
+  const picks = Object.fromEntries((await db.collection(`rounds/${next.gw}/picks`).get()).docs.map((d) => [d.id, d.data()]));
+  const close = `${ukTime(ms(next.deadline))} ${ukDay(ms(next.deadline))}`;
+  // Still to pick: a nudge. Already picked: which team they're on, with a chance to change it.
+  const messages = tokens.filter((t) => alive.has(t.playerId)).map((token) => {
+    const pick = picks[token.playerId];
+    if (!pick || !pick.team) return { token, title: "Last Man Standing: time to pick", tag: "lms-reminder", body: `Picks for Gameweek ${next.gw} close at ${close}. You haven't picked yet.` };
+    const f = (next.fixtures || []).find((x) => x.home === pick.team || x.away === pick.team);
+    const team = pick.teamName || teamName(next, pick.team);
+    const vs = f ? ` against ${f.home === pick.team ? `${f.awayName} at home` : `${f.homeName} away`}` : "";
+    return { token, title: `Last Man Standing: you're on ${team}`, tag: "lms-reminder", body: `Your Gameweek ${next.gw} pick is ${team}${vs}. Changed your mind? You can swap until picks close at ${close}.` };
+  });
+  const r = await sendEach(db, messages);
   await db.doc(`rounds/${next.gw}`).set({ reminded2h: true, remindedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-  console.log(`${missing.size} player(s) still to pick. Reminder sent to ${r.sent} phone(s), ${r.failed} failed.`);
+  const missing = [...alive].filter((id) => !picks[id]).length;
+  console.log(`${missing} player(s) still to pick, ${alive.size - missing} picked. Reminder sent to ${r.sent} phone(s), ${r.failed} failed.`);
 }
 
 main().catch((e) => { console.error("::error::", e.message || e); process.exit(1); });
