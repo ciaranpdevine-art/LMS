@@ -2,7 +2,7 @@
 // (.github/workflows/reminders.yml).
 // 1. Results: when the organiser settles a gameweek, each player gets their own result plus
 //    how many were knocked out and how many are still standing. Sent once per gameweek.
-// 2. Reminders: when the next gameweek's picks close within 2 hours, players who are still in
+// 2. Reminders: when the next gameweek's picks close within 4 hours, players who are still in
 //    and haven't picked get a reminder. Sent once per gameweek.
 // 3. Picks closed: when a gameweek's deadline passes, each player still in is told which team
 //    they're on (or that they missed the deadline). Sent once per gameweek.
@@ -10,7 +10,7 @@
 
 const admin = require("firebase-admin");
 
-const WINDOW_MS = 2 * 60 * 60 * 1000;
+const WINDOW_MS = 4 * 60 * 60 * 1000;
 const ms = (t) => (t && typeof t.toMillis === "function" ? t.toMillis() : typeof t === "string" ? Date.parse(t) : NaN);
 const ukTime = (t) => new Date(t).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 const ukDay = (t) => new Date(t).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "long" });
@@ -249,7 +249,7 @@ async function main() {
   if (!next) { console.log("No upcoming gameweek."); return; }
   const left = ms(next.deadline) - now;
   console.log(`Next: Gameweek ${next.gw}, picks close in ${Math.round(left / 60000)} minutes.`);
-  if (left > WINDOW_MS) { console.log("More than 2 hours to go: nothing to send yet."); return; }
+  if (left > WINDOW_MS) { console.log("More than 4 hours to go: nothing to send yet."); return; }
   if (next.reminded2h) { console.log("Already reminded for this gameweek."); return; }
 
   const players = (await db.collection("players").get()).docs;
@@ -258,7 +258,7 @@ async function main() {
   const missing = new Set([...alive].filter((id) => !picked.has(id)));
   const targets = tokens.filter((t) => missing.has(t.playerId));
   const body = `Picks for Gameweek ${next.gw} close at ${ukTime(ms(next.deadline))} ${ukDay(ms(next.deadline))}. You haven't picked yet.`;
-  const r = await send(db, targets, "Last Man Standing: 2 hours to go", body, "lms-reminder");
+  const r = await send(db, targets, "Last Man Standing: time to pick", body, "lms-reminder");
   await db.doc(`rounds/${next.gw}`).set({ reminded2h: true, remindedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   console.log(`${missing.size} player(s) still to pick. Reminder sent to ${r.sent} phone(s), ${r.failed} failed.`);
 }

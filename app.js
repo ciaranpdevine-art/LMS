@@ -1143,7 +1143,7 @@ $("#setForm").addEventListener("submit", async (ev) => {
 });
 ["#setSeason", "#setStart", "#setFee", "#setLives"].forEach((s) => $(s).addEventListener("input", (e) => (e.target.dataset.touched = "1")));
 /* ---------------------------------------------------------------- reminders (push notifications) */
-// Players can ask for a notification 2 hours before picks close. The phone gets a token from
+// Players can ask for a notification 4 hours before picks close. The phone gets a token from
 // Firebase, the app saves it under pushTokens, and the GitHub job (reminders.js) sends the
 // reminder to players who are still in and haven't picked.
 const REM = { state: "unknown", busy: false, msg: "" };
@@ -1215,8 +1215,8 @@ function remindersHTML(where) {
   if (st === "off" || st === "unknown") return "";
   const btn = (id, text, cls = "") => `<button class="btn small ${cls}" type="button" data-rem="${id}" ${REM.busy ? "disabled" : ""}>${text}</button>`;
   const msg = REM.msg ? `<p class="note rem-msg">${esc(REM.msg)}</p>` : "";
-  if (st === "on") return `<p class="rem-line"><b>Notifications are on.</b> You'll get a reminder 2 hours before picks close if you haven't picked, your team when picks close, and your result when each gameweek is settled.</p><div class="row">${btn("off", "Turn off reminders", "ghost")}</div>${where === "rules" ? msg : ""}`;
-  if (st === "available") return `<p class="rem-line"><b>Get notifications:</b> a reminder 2 hours before picks close if you haven't picked, your team when picks close, and your result when each gameweek is settled.</p><div class="row">${btn("on", "Turn on reminders", "go")}${where === "coupon" ? btn("skip", "Not now", "ghost") : ""}</div>${msg}`;
+  if (st === "on") return `<p class="rem-line"><b>Notifications are on.</b> You'll get a reminder about 4 hours before picks close if you haven't picked, your team when picks close, and your result when each gameweek is settled.</p><div class="row">${btn("off", "Turn off reminders", "ghost")}</div>${where === "rules" ? msg : ""}`;
+  if (st === "available") return `<p class="rem-line"><b>Get notifications:</b> a reminder about 4 hours before picks close if you haven't picked, your team when picks close, and your result when each gameweek is settled.</p><div class="row">${btn("on", "Turn on reminders", "go")}${where === "coupon" ? btn("skip", "Not now", "ghost") : ""}</div>${msg}`;
   if (st === "ios-install") return `<p class="rem-line"><b>Want reminders on your iPhone?</b> Add this app to your home screen first: open it in Safari, tap Share, then Add to Home Screen. Open it from the new icon and turn reminders on there.</p>${where === "coupon" ? `<div class="row">${btn("skip", "Got it", "ghost")}</div>` : ""}`;
   if (st === "blocked") return `<p class="rem-line"><b>Notifications are blocked</b> for this app. To get reminders, allow notifications for this site in your phone or browser settings, then reopen the app.</p>`;
   return `<p class="rem-line">This browser can't show reminders. Try Chrome on Android, or add the app to your iPhone home screen.</p>`;
