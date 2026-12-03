@@ -8,7 +8,7 @@ on:
       test:
         description: "Send a test notification to everyone with reminders on"
         type: boolean
-        default: true
+        default: false
       rules:
         description: "Publish firestore.rules from this repo to Firebase"
         type: boolean
