@@ -192,7 +192,7 @@ async function diagnose(db) {
     const missing = [...fxTeams].filter((t) => !(r.teams || []).includes(t));
     if (missing.length) console.log("   TEAMS MISSING FROM teams LIST:", missing.join(", "));
   }
-  for (const r of rs.filter((x) => x.processed).slice(-1)) {
+  for (const r of rs.filter((x) => x.processed).slice(-4)) {
     const t = {}; (await db.collection(`rounds/${r.id}/picks`).get()).forEach((d) => (t[d.data().team] = (t[d.data().team] || 0) + 1));
     console.log(`latest settled GW${r.gw} picks by team:`, JSON.stringify(t), "settled at", show(r.processedAt));
   }
