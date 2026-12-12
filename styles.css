@@ -431,7 +431,12 @@ input:focus{border-color:var(--biro);outline:none}
 .paytick .nm{font-family:var(--hand);font-size:22px;line-height:1.1;color:var(--biro);overflow-wrap:anywhere}
 .payrow select{font:inherit;font-size:15px;padding:8px 10px;border:1.5px solid var(--sheet-rule);border-radius:4px;background:#fff;color:var(--text);width:118px;flex:none}
 .payrow:not(.is-paid) .paytick .nm{color:var(--stamp)}
-.pick .tn .odds{display:block;margin-top:2px;font-family:var(--display, inherit);font-size:12px;font-weight:700;font-stretch:90%;letter-spacing:.02em;color:var(--ink-soft);text-decoration:none}
+.pick .tn .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:3px;text-decoration:none}
+.pick.away .tn .meta{justify-content:flex-end}
+.pick .tn .odds{display:block;font-family:var(--display, inherit);font-size:12px;font-weight:700;font-stretch:90%;letter-spacing:.02em;color:var(--ink-soft);text-decoration:none}
 .pick.away .tn .odds{text-align:inherit}
 .line .ko small.odds{margin-top:2px;font-weight:700;color:var(--ink-soft)}
 .odds-note{margin:10px 14px 0;font-size:12px;line-height:1.4;color:var(--ink-soft)}
+.form{display:inline-flex;gap:2px}
+.form i{font-style:normal;display:inline-grid;place-items:center;width:15px;height:15px;border-radius:2px;font-size:10px;font-weight:800;line-height:1;color:#fff;font-stretch:100%}
+.form .fW{background:var(--win)}.form .fD{background:var(--draw)}.form .fL{background:var(--stamp)}

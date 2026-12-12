@@ -415,6 +415,25 @@ function frac(dec) {
   return best[0] === "1/1" ? "Evs" : best[0];
 }
 
+// Each team's last few recorded results, oldest first: [{r:"W", vs:"Chelsea (h)", when}]
+function formGuide(n = 3) {
+  const res = (f) => f.result || (f.hg != null && f.ag != null ? (f.hg > f.ag ? "H" : f.hg === f.ag ? "D" : "A") : null);
+  const games = S.rounds.flatMap((r) => (r.fixtures || []).filter((f) => f.status === "finished" && res(f)).map((f) => ({ ...f, result: res(f) })))
+    .sort((a, b) => ms(b.kickoff) - ms(a.kickoff));
+  const out = {};
+  for (const f of games) {
+    for (const [code, home] of [[f.home, true], [f.away, false]]) {
+      const list = out[code] || (out[code] = []);
+      if (list.length >= n) continue;
+      const r = f.result === "D" ? "D" : (f.result === "H") === home ? "W" : "L";
+      list.push({ r, vs: `${home ? f.awayName : f.homeName} (${home ? "h" : "a"})` });
+    }
+  }
+  for (const k in out) out[k].reverse();
+  return out;
+}
+const formHtml = (list) => (list && list.length ? `<span class="form" aria-label="Last ${list.length}: ${list.map((x) => ({ W: "won", D: "drew", L: "lost" }[x.r]) + " v " + x.vs).join(", ")}">${list.map((x) => `<i class="f${x.r}" title="${esc(x.vs)}">${x.r}</i>`).join("")}</span>` : "");
+
 function renderRound() {
   const rp = $("#roundPanel"), o = openRound(), live = inPlayRound(), pid = myId(), p = me();
   let h = "";
@@ -439,11 +458,12 @@ function renderRound() {
     : myPick ? `You've gone with <span class="hand">${esc(myPick.teamName || teamName(o, myPick.team))}</span>. Tap another team to change your mind.`
     : (() => { const pl = getPlan()[o.gw]; return pl ? `You pencilled in <span class="hand">${esc(teamName(o, pl))}</span> for this week. Tap it to make it your pick.` : "Tap the team you think will win."; })();
   h += `<div class="coupon${canPick ? "" : " closed"}"><div class="coupon-head"><h2>Gameweek ${o.gw}</h2><div class="closes">Picks close<b>${esc(k.day)}, ${esc(k.time)}</b><span data-clock>${untilText(o.deadline)} to go</span></div></div><div class="coupon-say">${say}</div>`;
+  const form = formGuide(3);
   const side = (code, name, cls, price) => {
     const picked = myPick?.team === code, u = used.has(code) && !picked;
     const fresh = picked && freshPick === code ? " fresh" : "";
     const label = picked ? `${name}, your pick` : u ? `${name}, used in gameweek ${used.get(code)}` : `Pick ${name}`;
-    return `<button class="pick ${cls}${picked ? " picked" : ""}${u ? " used" : ""}${fresh}" data-pick="${esc(code)}" ${!canPick || u ? "disabled" : ""} aria-pressed="${picked}" aria-label="${esc(label)}"><span class="box">${picked ? X_SVG : u ? `<span class="gw">${used.get(code)}</span>` : ""}</span><span class="tn">${esc(name)}${price ? `<small class="odds">${esc(frac(price))}</small>` : ""}</span></button>`;
+    return `<button class="pick ${cls}${picked ? " picked" : ""}${u ? " used" : ""}${fresh}" data-pick="${esc(code)}" ${!canPick || u ? "disabled" : ""} aria-pressed="${picked}" aria-label="${esc(label)}"><span class="box">${picked ? X_SVG : u ? `<span class="gw">${used.get(code)}</span>` : ""}</span><span class="tn">${esc(name)}${form[code] || price ? `<span class="meta">${formHtml(form[code])}${price ? `<small class="odds">${esc(frac(price))}</small>` : ""}</span>` : ""}</span></button>`;
   };
   const odds = o.odds || {};
   let priced = 0;
@@ -454,6 +474,7 @@ function renderRound() {
     const mid = f.status === "postponed" ? `P–P<small>postponed</small>` : `${esc(t.time)}<small>${esc(t.day)}</small>${od ? `<small class="odds">Draw ${esc(frac(od.d))}</small>` : ""}`;
     h += `<div class="line"><span class="no">${i + 1}</span>${side(f.home, f.homeName, "home", od?.h)}<div class="ko">${mid}</div>${side(f.away, f.awayName, "away", od?.a)}</div>`;
   });
+  if (Object.keys(form).length) h += `<p class="odds-note">Form: each team's last 3 results, most recent on the right (W win, D draw, L loss).</p>`;
   if (priced) h += `<p class="odds-note">Odds are the average across UK bookmakers, updated every few hours${o.oddsAt ? ` (last ${esc(fmtWhen(o.oddsAt).time)} ${esc(fmtWhen(o.oddsAt).day)})` : ""}. A guide only: shorter odds mean more likely to win.</p>`;
   h += `<div class="coupon-foot msg" id="pickMsg" role="status"></div></div>`;
   rp.innerHTML = h;
@@ -862,13 +883,13 @@ function renderRoundAdmin() {
   const all = rounds();
   const todo = all.filter((r) => !r.processed && ms(r.deadline) <= now);
   const upcoming = all.filter((r) => ms(r.deadline) > now);
-  const settled = all.filter((r) => r.processed).slice(-2);
+  const settled = all.filter((r) => r.processed).slice(-4).reverse();
   const row = (r) => {
     const fx = r.fixtures || [], fin = fx.filter(resolved).length;
     const picks = S.picksByGw[r.gw] ? Object.keys(S.picksByGw[r.gw]).length : null;
     const k = fmtWhen(r.deadline);
     const state = r.processed ? "Settled" : ms(r.deadline) > now ? `Picks close ${k.day} ${k.time}` : `${fin} of ${fx.length} results in`;
-    const btn = r.processed ? "" : ms(r.deadline) > now ? `<button class="btn small ghost" data-edit="${r.gw}" type="button">Change times</button>` : `<button class="btn small go" data-edit="${r.gw}" type="button">Enter results</button>`;
+    const btn = r.processed ? `<button class="btn small ghost" data-edit="${r.gw}" type="button">Correct results</button>` : ms(r.deadline) > now ? `<button class="btn small ghost" data-edit="${r.gw}" type="button">Change times</button>` : `<button class="btn small go" data-edit="${r.gw}" type="button">Enter results</button>`;
     return `<div class="item"><div class="who-l"><b>GW${r.gw}</b><span class="note">${state}${picks != null ? ` · ${picks} pick${picks === 1 ? "" : "s"}` : ""}</span></div>${btn}</div>`;
   };
   const showAll = S.showAllRounds;
@@ -885,15 +906,18 @@ function renderRoundAdmin() {
 function editRound(gw) {
   S.editingGw = gw;
   const r = S.rounds.find((x) => x.gw === gw), el = $("#roundAdmin");
-  const started = ms(r.deadline) <= Date.now();
+  const started = ms(r.deadline) <= Date.now(), fixing = !!r.processed;
+  // In a settled gameweek, a match someone picked is locked: changing it would change who went out.
+  const pickedTeams = new Set(Object.values(r.results || {}).map((x) => x && x.team).filter(Boolean));
+  const locked = (f) => fixing && (pickedTeams.has(f.home) || pickedTeams.has(f.away));
   const fx = [...(r.fixtures || [])].sort((a, b) => ms(a.kickoff) - ms(b.kickoff));
   const cur = (f) => (f.status === "postponed" ? "P" : f.result || (f.status === "finished" && f.hg != null ? (f.hg > f.ag ? "H" : f.hg === f.ag ? "D" : "A") : ""));
-  el.innerHTML = `<h3>Gameweek ${gw}</h3><p class="note">${started ? "Pick the result of each match once it's finished. When every match has a result, players are knocked out automatically. If the first kick-off was set too early by mistake, change it back to the right time and save to reopen picks." : "Picks close at the first kick-off. Change a time here if a match moves."}</p>
+  el.innerHTML = `<h3>Gameweek ${gw}${fixing ? ": correct results" : ""}</h3><p class="note">${fixing ? "This gameweek is settled. Correcting a result here fixes the record and the form guide only. Matches that a player picked are locked, because changing them would change who went out." : started ? "Pick the result of each match once it's finished. When every match has a result, players are knocked out automatically. If the first kick-off was set too early by mistake, change it back to the right time and save to reopen picks." : "Picks close at the first kick-off. Change a time here if a match moves."}</p>
     <div class="list">${fx.map((f) => `
-      <div class="item res-item" data-id="${esc(f.id)}"><div class="who-l"><b>${esc(f.homeName)} v ${esc(f.awayName)}</b>
-        <label class="kick">Kick-off (UK time)<input type="datetime-local" data-k="${esc(f.id)}" value="${esc(isoToLondon(f.kickoff))}"></label></div>
+      <div class="item res-item${locked(f) ? " locked" : ""}" data-id="${esc(f.id)}"><div class="who-l"><b>${esc(f.homeName)} v ${esc(f.awayName)}</b>
+        ${fixing ? `<span class="note">${locked(f) ? "Locked: a player picked this match" : esc(`${fmtWhen(f.kickoff).day} ${fmtWhen(f.kickoff).time}`)}</span>` : `<label class="kick">Kick-off (UK time)<input type="datetime-local" data-k="${esc(f.id)}" value="${esc(isoToLondon(f.kickoff))}"></label>`}</div>
         <div class="seg" role="radiogroup" aria-label="Result of ${esc(f.homeName)} v ${esc(f.awayName)}">
-          ${[["H", f.homeName], ["D", "Draw"], ["A", f.awayName], ["P", "Postponed"], ["", "Not played"]].map(([v, t]) => `<button type="button" role="radio" data-r="${esc(f.id)}" data-v="${v}" aria-checked="${cur(f) === v}" ${!started && v && v !== "P" ? "disabled" : ""}>${esc(v === "H" || v === "A" ? `${t} win` : t)}</button>`).join("")}
+          ${[["H", f.homeName], ["D", "Draw"], ["A", f.awayName], ["P", "Postponed"], ["", "Not played"]].map(([v, t]) => `<button type="button" role="radio" data-r="${esc(f.id)}" data-v="${v}" aria-checked="${cur(f) === v}" ${(!started && v && v !== "P") || locked(f) || (fixing && !v) ? "disabled" : ""}>${esc(v === "H" || v === "A" ? `${t} win` : t)}</button>`).join("")}
         </div></div>`).join("")}</div>
     <div class="row"><button class="btn go" id="saveRes" type="button">Save</button><button class="btn ghost" id="cancelRes" type="button">Cancel</button></div><div class="msg" id="resMsg" role="status"></div>`;
   el.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => {
@@ -902,6 +926,24 @@ function editRound(gw) {
   $("#cancelRes").onclick = () => { S.editingGw = null; renderOrg(); };
   $("#saveRes").onclick = async () => {
     const msg = $("#resMsg"), save = $("#saveRes");
+    if (fixing) {
+      let changed = 0;
+      const fixtures = (r.fixtures || []).map((f) => {
+        if (locked(f)) return f;
+        const v = el.querySelector(`[data-r="${CSS.escape(f.id)}"][aria-checked="true"]`)?.dataset.v ?? "";
+        if (!v || v === cur(f)) return f;
+        changed++;
+        return v === "P" ? { ...f, status: "postponed", result: null, hg: null, ag: null } : { ...f, status: "finished", result: v, hg: null, ag: null };
+      });
+      if (!changed) { S.editingGw = null; renderOrg(); return; }
+      save.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
+      try {
+        await updateDoc(doc(db, "rounds", String(gw)), { fixtures });
+        S.editingGw = null; renderOrg();
+        $("#syncMsg").className = "msg"; $("#syncMsg").textContent = `Gameweek ${gw}: ${changed} result${changed === 1 ? "" : "s"} corrected. Nobody's game was affected.`;
+      } catch (e) { msg.className = "msg err"; msg.textContent = errText(e, "Couldn't save. Check your connection and try again."); save.disabled = false; }
+      return;
+    }
     const fixtures = (r.fixtures || []).map((f) => {
       const pick = el.querySelector(`[data-r="${CSS.escape(f.id)}"][aria-checked="true"]`)?.dataset.v ?? "";
       const k = el.querySelector(`[data-k="${CSS.escape(f.id)}"]`)?.value;
