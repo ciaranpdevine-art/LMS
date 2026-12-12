@@ -184,10 +184,10 @@ async function diagnose(db) {
   console.log("config/game:", Object.entries(cfg).map(([k, v]) => `${k}=${show(v)} (${v === null ? "null" : typeof v === "object" && v.toDate ? "timestamp" : typeof v})`).join(", "));
   const rs = (await db.collection("rounds").get()).docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.gw - b.gw);
   const now = Date.now();
-  for (const r of rs.filter((x) => x.gw >= (Number(cfg.startGw) || 1) - 1 && x.gw <= (Number(cfg.startGw) || 1) + 4 || Math.abs(ms(x.deadline) - now) < 9 * 864e5)) {
+  for (const r of rs.filter((x) => ms(x.deadline) < now + 9 * 864e5)) {
     const picks = (await db.collection(`rounds/${r.id}/picks`).get()).size;
     console.log(`round doc "${r.id}": gw=${show(r.gw)} (${typeof r.gw}) deadline=${show(r.deadline)} (${r.deadline && r.deadline.toDate ? "timestamp" : typeof r.deadline}) processed=${show(r.processed)} teams=${(r.teams || []).length} fixtures=${(r.fixtures || []).length} picks=${picks}`);
-    console.log("   kickoffs:", (r.fixtures || []).map((f) => `${f.home}-${f.away} ${show(f.kickoff)} ${f.status || ""}${f.result ? " " + f.result : ""}`).join(" | "));
+    console.log("   kickoffs:", (r.fixtures || []).map((f) => `${f.home}-${f.away} ${f.status || ""}${f.hg != null ? ` ${f.hg}-${f.ag}` : ""}${f.result ? " " + f.result : ""}`).join(" | "));
     const fxTeams = new Set((r.fixtures || []).flatMap((f) => [f.home, f.away]));
     const missing = [...fxTeams].filter((t) => !(r.teams || []).includes(t));
     if (missing.length) console.log("   TEAMS MISSING FROM teams LIST:", missing.join(", "));
