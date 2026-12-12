@@ -406,6 +406,15 @@ function renderStatus() {
 const X_SVG = `<svg viewBox="0 0 42 42" aria-hidden="true"><path d="M9 10 C17 18 24 25 33 33"/><path d="M33 9 C25 17 18 25 8 34"/></svg>`;
 let freshPick = null;
 
+// Decimal odds -> the nearest usual UK fraction (2.0 -> "Evs", 1.67 -> "4/6").
+const FRACS = ["1/10","1/8","1/7","1/6","1/5","2/9","1/4","2/7","3/10","1/3","4/11","2/5","4/9","1/2","8/15","4/7","8/13","4/6","8/11","4/5","5/6","10/11","1/1","11/10","6/5","5/4","11/8","6/4","13/8","7/4","15/8","2/1","9/4","5/2","11/4","3/1","10/3","7/2","4/1","9/2","5/1","11/2","6/1","13/2","7/1","15/2","8/1","9/1","10/1","11/1","12/1","14/1","16/1","18/1","20/1","25/1","33/1","40/1","50/1","66/1","100/1"]
+  .map((f) => { const [a, b] = f.split("/").map(Number); return [f, a / b]; });
+function frac(dec) {
+  const x = Number(dec) - 1; if (!(x > 0)) return "";
+  const best = FRACS.reduce((m, f) => (Math.abs(Math.log(f[1] / x)) < Math.abs(Math.log(m[1] / x)) ? f : m));
+  return best[0] === "1/1" ? "Evs" : best[0];
+}
+
 function renderRound() {
   const rp = $("#roundPanel"), o = openRound(), live = inPlayRound(), pid = myId(), p = me();
   let h = "";
@@ -430,17 +439,22 @@ function renderRound() {
     : myPick ? `You've gone with <span class="hand">${esc(myPick.teamName || teamName(o, myPick.team))}</span>. Tap another team to change your mind.`
     : (() => { const pl = getPlan()[o.gw]; return pl ? `You pencilled in <span class="hand">${esc(teamName(o, pl))}</span> for this week. Tap it to make it your pick.` : "Tap the team you think will win."; })();
   h += `<div class="coupon${canPick ? "" : " closed"}"><div class="coupon-head"><h2>Gameweek ${o.gw}</h2><div class="closes">Picks close<b>${esc(k.day)}, ${esc(k.time)}</b><span data-clock>${untilText(o.deadline)} to go</span></div></div><div class="coupon-say">${say}</div>`;
-  const side = (code, name, cls) => {
+  const side = (code, name, cls, price) => {
     const picked = myPick?.team === code, u = used.has(code) && !picked;
     const fresh = picked && freshPick === code ? " fresh" : "";
     const label = picked ? `${name}, your pick` : u ? `${name}, used in gameweek ${used.get(code)}` : `Pick ${name}`;
-    return `<button class="pick ${cls}${picked ? " picked" : ""}${u ? " used" : ""}${fresh}" data-pick="${esc(code)}" ${!canPick || u ? "disabled" : ""} aria-pressed="${picked}" aria-label="${esc(label)}"><span class="box">${picked ? X_SVG : u ? `<span class="gw">${used.get(code)}</span>` : ""}</span><span class="tn">${esc(name)}</span></button>`;
+    return `<button class="pick ${cls}${picked ? " picked" : ""}${u ? " used" : ""}${fresh}" data-pick="${esc(code)}" ${!canPick || u ? "disabled" : ""} aria-pressed="${picked}" aria-label="${esc(label)}"><span class="box">${picked ? X_SVG : u ? `<span class="gw">${used.get(code)}</span>` : ""}</span><span class="tn">${esc(name)}${price ? `<small class="odds">${esc(frac(price))}</small>` : ""}</span></button>`;
   };
+  const odds = o.odds || {};
+  let priced = 0;
   [...(o.fixtures || [])].sort((a, b) => ms(a.kickoff) - ms(b.kickoff)).forEach((f, i) => {
     const t = fmtWhen(f.kickoff);
-    const mid = f.status === "postponed" ? `P–P<small>postponed</small>` : `${esc(t.time)}<small>${esc(t.day)}</small>`;
-    h += `<div class="line"><span class="no">${i + 1}</span>${side(f.home, f.homeName, "home")}<div class="ko">${mid}</div>${side(f.away, f.awayName, "away")}</div>`;
+    const od = f.status === "postponed" ? null : odds[`${f.home}-${f.away}`];
+    if (od) priced++;
+    const mid = f.status === "postponed" ? `P–P<small>postponed</small>` : `${esc(t.time)}<small>${esc(t.day)}</small>${od ? `<small class="odds">Draw ${esc(frac(od.d))}</small>` : ""}`;
+    h += `<div class="line"><span class="no">${i + 1}</span>${side(f.home, f.homeName, "home", od?.h)}<div class="ko">${mid}</div>${side(f.away, f.awayName, "away", od?.a)}</div>`;
   });
+  if (priced) h += `<p class="odds-note">Odds are the average across UK bookmakers, updated every few hours${o.oddsAt ? ` (last ${esc(fmtWhen(o.oddsAt).time)} ${esc(fmtWhen(o.oddsAt).day)})` : ""}. A guide only: shorter odds mean more likely to win.</p>`;
   h += `<div class="coupon-foot msg" id="pickMsg" role="status"></div></div>`;
   rp.innerHTML = h;
   freshPick = null;

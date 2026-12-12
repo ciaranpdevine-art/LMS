@@ -7,6 +7,8 @@
 //    Sent once per gameweek.
 // 3. Picks closed: when a gameweek's deadline passes, each player still in is told which team
 //    they're on (or that they missed the deadline). Sent once per gameweek.
+// 4. Odds: every few hours, bookmaker match odds for the upcoming gameweek are saved onto the
+//    gameweek (rounds/{gw}.odds) for the coupon. Needs the ODDS_API_KEY secret (the-odds-api.com).
 // Run it by hand with "test" to send a test to everyone who has notifications turned on.
 
 const admin = require("firebase-admin");
@@ -217,6 +219,53 @@ async function diagnose(db) {
   } catch (e) { console.log("RULES: couldn't read the published rules:", e.code || "", e.message); }
 }
 
+// ----- Match odds (the-odds-api.com free plan: 500 requests a month; one request covers every game).
+const ODDS_EVERY_MS = 3 * 3600e3;
+const ODDS_NAMES = [
+  ["manchester city", "MCI"], ["man city", "MCI"], ["manchester united", "MUN"], ["man united", "MUN"], ["man utd", "MUN"],
+  ["nottingham", "NFO"], ["nott'm", "NFO"], ["aston villa", "AVL"], ["crystal palace", "CRY"], ["west ham", "WHU"],
+  ["newcastle", "NEW"], ["tottenham", "TOT"], ["spurs", "TOT"], ["brighton", "BHA"], ["bournemouth", "BOU"],
+  ["brentford", "BRE"], ["arsenal", "ARS"], ["chelsea", "CHE"], ["everton", "EVE"], ["fulham", "FUL"],
+  ["liverpool", "LIV"], ["leeds", "LEE"], ["sunderland", "SUN"], ["coventry", "COV"], ["hull", "HUL"],
+  ["ipswich", "IPS"], ["wolverhampton", "WOL"], ["wolves", "WOL"], ["burnley", "BUR"], ["leicester", "LEI"],
+  ["southampton", "SOU"], ["middlesbrough", "MID"], ["sheffield united", "SHU"], ["norwich", "NOR"], ["west brom", "WBA"],
+];
+const oddsCode = (name) => { const n = String(name).toLowerCase(); const hit = ODDS_NAMES.find(([k]) => n.includes(k)); return hit ? hit[1] : null; };
+const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+async function updateOdds(db) {
+  const key = (process.env.ODDS_API_KEY || "").trim();
+  if (!key) return;
+  const now = Date.now();
+  const due = (await db.collection("rounds").get()).docs.map((d) => d.data())
+    .filter((r) => typeof r.gw === "number" && !r.processed && ms(r.deadline) > now && ms(r.deadline) < now + 8 * 864e5);
+  if (!due.length || due.every((r) => r.oddsAt && now - ms(r.oddsAt) < ODDS_EVERY_MS)) return;
+  let events;
+  try {
+    const res = await fetch(`https://api.the-odds-api.com/v4/sports/soccer_epl/odds?regions=uk&markets=h2h&oddsFormat=decimal&apiKey=${encodeURIComponent(key)}`);
+    if (!res.ok) { console.log(`Odds: the odds service said ${res.status}. ${res.status === 401 ? "Check the ODDS_API_KEY secret." : ""}`); return; }
+    console.log(`Odds: ${res.headers.get("x-requests-remaining") || "?"} requests left this month.`);
+    events = await res.json();
+  } catch (e) { console.log("Odds: couldn't reach the odds service:", e.message); return; }
+  const byPair = new Map();
+  for (const e of events || []) {
+    const h = oddsCode(e.home_team), a = oddsCode(e.away_team);
+    if (!h || !a) { console.log(`Odds: don't recognise "${e.home_team}" v "${e.away_team}"`); continue; }
+    const prices = { h: [], d: [], a: [] };
+    for (const b of e.bookmakers || []) for (const m of b.markets || []) if (m.key === "h2h") for (const o of m.outcomes || []) {
+      const k = o.name === e.home_team ? "h" : o.name === e.away_team ? "a" : o.name === "Draw" ? "d" : null;
+      if (k && o.price > 1) prices[k].push(o.price);
+    }
+    if (prices.h.length && prices.d.length && prices.a.length) byPair.set(`${h}|${a}`, { h: +median(prices.h).toFixed(2), d: +median(prices.d).toFixed(2), a: +median(prices.a).toFixed(2), books: Math.min(prices.h.length, prices.a.length) });
+  }
+  for (const r of due) {
+    const odds = {};
+    for (const f of r.fixtures || []) { const o = byPair.get(`${f.home}|${f.away}`); if (o) odds[`${f.home}-${f.away}`] = o; }
+    await db.doc(`rounds/${r.gw}`).update({ odds, oddsAt: admin.firestore.FieldValue.serverTimestamp() });
+    console.log(`Odds: Gameweek ${r.gw}, ${Object.keys(odds).length} of ${(r.fixtures || []).length} games priced.`);
+  }
+}
+
 async function main() {
   const db = connect();
   if (!db) {
@@ -237,6 +286,7 @@ async function main() {
 
   const cfgSnap = await db.doc("config/game").get();
   const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+  await updateOdds(db).catch((e) => console.log("Odds: skipped,", e.message));
   await sendResults(db, tokens, cfg);
   await announceNewGame(db, tokens, cfg);
   if (cfg.winner) { console.log("The game is over: no reminders."); return; }
